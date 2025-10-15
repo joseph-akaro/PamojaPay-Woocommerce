@@ -18,8 +18,8 @@ class WC_Gateway_PamojaPay extends WC_Payment_Gateway {
      */
     public function __construct() {
         $this->id                 = 'pamojapay';
-        $this->icon               = apply_filters('woocommerce_pamojapay_icon', PAMOJAPAY_WC_PLUGIN_URL . 'assets/pamojapay-logo.png');
-        $this->has_fields         = false;
+        $this->icon               = apply_filters('woocommerce_pamojapay_icon', PAMOJAPAY_WC_PLUGIN_URL . 'assets/mpesa-logo.png');
+        $this->has_fields         = true; // We want to display custom fields
         $this->method_title       = __('PamojaPay (M-Pesa STK Push)', 'pamojapay-for-woocommerce');
         $this->method_description = __('Allow customers to pay directly via M-Pesa STK Push. The customer will receive a prompt on their phone to complete the payment.', 'pamojapay-for-woocommerce');
 
@@ -97,6 +97,25 @@ class WC_Gateway_PamojaPay extends WC_Payment_Gateway {
     }
 
     /**
+     * Add the custom phone number field to the checkout page.
+     */
+    public function payment_fields() {
+        if ($this->description) {
+            echo wpautop(wp_kses_post($this->description));
+        }
+        ?>
+        <fieldset id="wc-<?php echo esc_attr($this->id); ?>-cc-form" class="wc-credit-card-form wc-payment-form" style="background:transparent;">
+            <p class="form-row form-row-wide">
+                <label for="pamojapay_phone_number"><?php esc_html_e('M-Pesa Phone Number', 'pamojapay-for-woocommerce'); ?>&nbsp;<span class="required">*</span></label>
+                <input id="pamojapay_phone_number" name="pamojapay_phone_number" class="input-text" type="tel" autocomplete="tel" placeholder="e.g., 0712345678" value="<?php echo esc_attr(WC()->customer->get_billing_phone()); ?>" />
+            </p>
+            <div class="clear"></div>
+        </fieldset>
+        <?php
+    }
+
+
+    /**
      * Process the payment and return the result.
      *
      * @param int $order_id
@@ -104,6 +123,18 @@ class WC_Gateway_PamojaPay extends WC_Payment_Gateway {
      */
     public function process_payment($order_id) {
         $order = wc_get_order($order_id);
+        
+        // Get the phone number from our custom field, fallback to billing phone.
+        $phone_number = isset($_POST['pamojapay_phone_number']) ? sanitize_text_field($_POST['pamojapay_phone_number']) : $order->get_billing_phone();
+
+        if (empty($phone_number)) {
+            wc_add_notice(__('Please enter a valid M-Pesa phone number.', 'pamojapay-for-woocommerce'), 'error');
+            return array('result' => 'failure');
+        }
+
+        // Store the phone number in the order meta for reference
+        $order->update_meta_data('_pamojapay_payment_phone', $phone_number);
+        $order->save();
         
         $api_handler = new PamojaPay_API_Handler($this->settings);
         $response = $api_handler->initiate_stk_push($order);
